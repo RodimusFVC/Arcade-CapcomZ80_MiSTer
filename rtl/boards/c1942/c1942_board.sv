@@ -287,10 +287,47 @@ assign ay8910_1_i.ioa_in = 8'hFF;
 assign ay8910_1_i.iob_in = 8'hFF;
 assign ay8910_1_i.ym     = 1'b0;
 
-// two AYs (legacy output, -12288..36864 each) summed, DC centred, / 4
+// 1942p: two AYs (legacy output, -12288..36864 each) summed, DC centred, / 4
 wire signed [19:0] snd_sum = $signed({{2{ay8910_0_o.mix[17]}}, ay8910_0_o.mix}) +
                              $signed({{2{ay8910_1_o.mix[17]}}, ay8910_1_o.mix}) - 20'sd24576;
-always_ff @(posedge clk) audio <= snd_sum[17:2];
+
+// 1942 (sheet 84100-01A 4/8): every AY channel drives its own 10K load (R11-R16), then 10u + 220K into the 2K volume
+// pot: the six channel voltages sum with equal weight, DC blocked. Channel voltage = the AY output MOSFET into a 10K
+// load (ay8910sv/verify/gen_tables.py params 0 8 10000 10000 10000), 32768 = 5 V; the AY's 16 envelope steps use the
+// same 16 values (env steps 16-31 are YM-only, 0).
+function automatic logic [13:0] ay10k(input logic [4:0] idx, input logic env);
+    if (env && idx[4]) ay10k = 14'd0;
+    else case (idx[3:0])
+        4'd0:  ay10k = 14'd1;     4'd1:  ay10k = 14'd590;   4'd2:  ay10k = 14'd812;   4'd3:  ay10k = 14'd1155;
+        4'd4:  ay10k = 14'd1614;  4'd5:  ay10k = 14'd2256;  4'd6:  ay10k = 14'd3081;  4'd7:  ay10k = 14'd4459;
+        4'd8:  ay10k = 14'd5084;  4'd9:  ay10k = 14'd7048;  4'd10: ay10k = 14'd8585;  4'd11: ay10k = 14'd9707;
+        4'd12: ay10k = 14'd11074; 4'd13: ay10k = 14'd12351; 4'd14: ay10k = 14'd13515; default: ay10k = 14'd14616;
+    endcase
+endfunction
+
+wire [13:0] v10k [0:5];
+assign v10k[0] = ay10k(ay8910_0_o.ch_idx[4:0],   ay8910_0_o.ch_env[0]);
+assign v10k[1] = ay10k(ay8910_0_o.ch_idx[9:5],   ay8910_0_o.ch_env[1]);
+assign v10k[2] = ay10k(ay8910_0_o.ch_idx[14:10], ay8910_0_o.ch_env[2]);
+assign v10k[3] = ay10k(ay8910_1_o.ch_idx[4:0],   ay8910_1_o.ch_env[0]);
+assign v10k[4] = ay10k(ay8910_1_o.ch_idx[9:5],   ay8910_1_o.ch_env[1]);
+assign v10k[5] = ay10k(ay8910_1_o.ch_idx[14:10], ay8910_1_o.ch_env[2]);
+
+logic [16:0] sum10k;                         // 0..87696
+always_ff @(posedge clk)
+    sum10k <= {3'd0, v10k[0]} + {3'd0, v10k[1]} + {3'd0, v10k[2]} + {3'd0, v10k[3]} + {3'd0, v10k[4]} + {3'd0, v10k[5]};
+
+// coupling caps (CC7-CC12 into 220K, CC6 into R1 100K): one-pole high-pass per AY sample (187.5 kHz), 2^18 samples =
+// 1.4 s time constant (~0.11 Hz)
+localparam int DCK = 18;
+logic [DCK+16:0] dc_acc;
+wire        [16:0] dc_lvl = dc_acc[DCK+16:DCK];
+wire signed [17:0] hp10k  = $signed({1'b0, sum10k}) - $signed({1'b0, dc_lvl});
+always_ff @(posedge clk)
+    if (reset)                   dc_acc <= '0;
+    else if (ay8910_0_o.sample)  dc_acc <= dc_acc + {{DCK{1'b0}}, sum10k} - {{DCK{1'b0}}, dc_lvl};
+
+always_ff @(posedge clk) audio <= vp ? snd_sum[17:2] : hp10k[17:2];
 
 //--------------------------------------------------------------------------- video: scanner (items for the engine)
 

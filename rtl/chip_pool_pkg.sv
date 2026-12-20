@@ -427,6 +427,9 @@ typedef struct packed {
 //      4 itself, PHASE parameter = the divider alignment), cs / a / rw / m2 / din = CPU bus (cs = board decode of
 //      $2000-$3FFF; m2 = the 2A03's phi2; an access executes on the tick where cs & m2 falls), vd_i = PPU data bus in,
 //      pal_we / pal_a / pal_d = palette ROM load (0xC0 bytes R,G,B per colour, values 0-7; MRA ROM, not in the RTL).
+//      MODEL 7 (Vs. SMB bootleg clone): the CPU reaches VRAM through its own slots on the real board, never through the
+//      rendering bus: cv_we / cv_addr / cv_d out, cv_q in (the board's nametable RAM; CHR addresses = the CPU-readback
+//      ROM), read data taken 2 clk after cv_addr changes. Other models leave cv_* idle (cv_q unused).
 //   o: dout = CPU read data (combinational, valid while cs & rw), int_n = /NMI (active low), va / ale / rd_n / wr_n /
 //      vd_o / vd_oe = the PPU pins (ALE dot: full address on va; board latch = vaddr), vaddr = externally latched PPU
 //      address (mappers watch vaddr[12]), col / emph = palette index + emphasis, r / g / b = 3-bit DAC levels,
@@ -446,6 +449,7 @@ typedef struct packed {
     logic        pal_we;
     logic  [7:0] pal_a;
     logic  [7:0] pal_d;
+    logic  [7:0] cv_q;      // MODEL 7: CPU VRAM side port read data (the board's RAM / readback ROM at cv_addr, 1 clk)
 } rp2c0x_i_t;
 
 typedef struct packed {
@@ -479,6 +483,9 @@ typedef struct packed {
     logic        la_valid;   // one-clock pulse: la_addr is new
     logic        la_cpu;     // 1: la_addr is v for the next $2007 buffer refill (not a rendering fetch)
     logic        cpu_rd;     // the PPU-bus read in progress is the $2007 buffer refill
+    logic        cv_we;      // MODEL 7: CPU $2007 write on the VRAM side port (one clk; < $3F00), data cv_d at cv_addr
+    logic [13:0] cv_addr;    // MODEL 7: side port address (the write's; between writes the last read's, held)
+    logic  [7:0] cv_d;
 } rp2c0x_o_t;
 
 // RP5H01 security PROM (rtl/rodimus/rp5h01, ours). por = power-on (counter 0, 6-bit mode), ce_n = /CE (low = enabled;
