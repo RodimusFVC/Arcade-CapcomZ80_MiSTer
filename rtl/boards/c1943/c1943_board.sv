@@ -103,16 +103,19 @@ wire uce = cdiv[3:0] == 4'd2 && run;      // 3 MHz MCU oscillator
 wire yce = cdiv == 5'd20 && run;          // 1.5 MHz
 
 // boot (every CPU held): clear the bank cache tags; from the PROMs build the bg1 clear-pen masks (LUT 0x400 / bank
-// 0x500 entry == 0x0f) and the sprite behind-bg1 pen masks (0x900 bit 3), 16 colours x 16 pens each
+// 0x500 entry == 0x0f) and the sprite behind-bg1 pen masks (0x900 bit 3), 16 colours x 16 pens each, and the text
+// clear-pen masks (LUT 0x300 entry == 0x0f; sheet 8/9: 8C = NAND of the looked-up CHARA-D), 32 colours x 4 pens
 logic       boot;
 logic [9:0] bc;
 logic [255:0] b1tr, sppr;
+logic [127:0] txtr;
 always_ff @(posedge clk) begin
     if (boot) begin
         bc <= bc + 10'd1;
         if (bc >= 10'd1 && bc <= 10'd256) b1tr[bc[7:0] - 8'd1] <= {rom3_d[1:0], rom2_d[3:0]} == 6'h0F;
-        if (bc >= 10'd257)                 sppr[bc[7:0] - 8'd1] <= rom2_d[3];
-        if (bc == 10'd512) boot <= 1'b0;
+        if (bc >= 10'd257 && bc <= 10'd512) sppr[bc[7:0] - 8'd1] <= rom2_d[3];
+        if (bc >= 10'd513 && bc <= 10'd640) txtr[bc[6:0] - 7'd1] <= rom2_d[3:0] == 4'hF;
+        if (bc == 10'd640) boot <= 1'b0;
     end
     if (reset) begin
         boot <= 1'b1;
@@ -304,11 +307,12 @@ always_ff @(posedge clk) begin
 end
 wire dma_busy = dma_st == DMA_RUN || dma_wr;
 
-// IRQs, held until acknowledged: main at lines 144 / 240, sound at 32 / 96 / 160 / 224
+// IRQs, held until acknowledged: main at lines 112 / 240 (sheet 5/9: 14K Y3 = counter 368, vblank latch = 496; 1/9
+// 9F latches the falling edge), sound at 32 / 96 / 160 / 224
 wire  lstart = cv_o.ce_pix && cv_o.hc == 10'd0;
 logic m_int, s_int;
 always_ff @(posedge clk) begin
-    if (lstart && (cv_o.vc == 9'd144 || cv_o.vc == 9'd240)) m_int <= 1'b1;
+    if (lstart && (cv_o.vc == 9'd112 || cv_o.vc == 9'd240)) m_int <= 1'b1;
     if (m_inta || cpu_rst) m_int <= 1'b0;
     if (lstart && cv_o.vc[5:0] == 6'd32 && cv_o.vc < 9'd256) s_int <= 1'b1;
     if (s_inta || cpu_rst || snd_rst) s_int <= 1'b0;
@@ -519,7 +523,7 @@ always_comb begin
             it_c.x       = $signed({3'b000, k[4:0], 3'd0});
             it_c.pal     = {4'd0, t_attr[4:0]};
             it_c.layer   = 3'd4;
-            it_c.tr_mask = 16'h0001;
+            it_c.tr_mask = {12'd0, txtr[{t_attr[4:0], 2'b00} +: 4]};
         end
     endcase
 end
@@ -634,8 +638,8 @@ always_comb begin
     r_c.vtot   = 9'd262;
     r_c.vs     = 9'd16;
     r_c.ve     = 9'd240;
-    r_c.vs0    = 9'd251;
-    r_c.vs1    = 9'd254;
+    r_c.vs0    = 9'd256;                       // sheet 5/9: 11J Y3 = counter 250-255 = lines 256-261
+    r_c.vs1    = 9'd262;
     r_c.vmir   = 9'd255;
     r_c.pixdiv = 4'd8;
     md_c       = '0;
@@ -670,7 +674,7 @@ always_comb begin
 end
 always_comb begin
     if (boot) begin
-        rom2_a = bc[8] ? {4'h9, bc[7:0]} : {4'h4, bc[7:0]};
+        rom2_a = bc[9] ? {5'b00110, bc[6:0]} : bc[8] ? {4'h9, bc[7:0]} : {4'h4, bc[7:0]};
         rom3_a = {4'h5, bc[7:0]};
     end else begin
         case (p_lay)

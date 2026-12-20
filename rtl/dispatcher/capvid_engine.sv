@@ -141,6 +141,11 @@ wire  [9:0] hs_a = i.r.hs0 + {{6{h_adj[3]}}, h_adj};
 wire  [9:0] hs_b = i.r.hs1 + {{6{h_adj[3]}}, h_adj};
 wire  [8:0] vs_a = i.r.vs0 + {{5{v_adj[3]}}, v_adj};
 wire  [8:0] vs_b = i.r.vs1 + {{5{v_adj[3]}}, v_adj};
+// vsync window modulo vtot: a board may put sync on its last lines, and v_adj can then push [vs_a, vs_b) past the
+// frame end
+wire  [8:0] vs_aw = (vs_a >= i.r.vtot) ? vs_a - i.r.vtot : vs_a;
+wire  [8:0] vs_bw = (vs_b >  i.r.vtot) ? vs_b - i.r.vtot : vs_b;
+wire        vs_in = (vs_aw <= vs_bw) ? (vc >= vs_aw && vc < vs_bw) : (vc >= vs_aw || vc < vs_bw);
 
 always_ff @(posedge clk) begin
     div <= pend ? 4'd0 : div + 4'd1;
@@ -660,7 +665,7 @@ always_ff @(posedge clk) begin
         r_hb    <= hc >= i.r.hvis;
         r_vb    <= !vis;
         r_hs    <= hc >= hs_a && hc < hs_b;
-        r_vs    <= vc >= vs_a && vc < vs_b;
+        r_vs    <= vs_in;
     end
     if (div == 4'd1) begin
         pix_r  <= rd_on ? lb_qb : 16'd0;
