@@ -102,9 +102,8 @@ wire sce = cdiv[3:0] == 4'd12 && run;     // 3 MHz
 wire uce = cdiv[3:0] == 4'd2 && run;      // 3 MHz MCU oscillator
 wire yce = cdiv == 5'd20 && run;          // 1.5 MHz
 
-// boot (every CPU held): clear the bank cache tags; from the PROMs build the bg1 clear-pen masks (LUT 0x400 / bank
-// 0x500 entry == 0x0f) and the sprite behind-bg1 pen masks (0x900 bit 3), 16 colours x 16 pens each, and the text
-// clear-pen masks (LUT 0x300 entry == 0x0f; sheet 8/9: 8C = NAND of the looked-up CHARA-D), 32 colours x 4 pens
+// boot (CPUs held): clear the bank cache tags; from the PROMs build the bg1 and text clear-pen masks (LUT entry 0x0f)
+// and the sprite behind-bg1 pen masks (0x900 bit 3)
 logic       boot;
 logic [9:0] bc;
 logic [255:0] b1tr, sppr;
@@ -307,8 +306,7 @@ always_ff @(posedge clk) begin
 end
 wire dma_busy = dma_st == DMA_RUN || dma_wr;
 
-// IRQs, held until acknowledged: main at lines 112 / 240 (sheet 5/9: 14K Y3 = counter 368, vblank latch = 496; 1/9
-// 9F latches the falling edge), sound at 32 / 96 / 160 / 224
+// IRQs, held until acknowledged: main at lines 112 / 240, sound at 32 / 96 / 160 / 224
 wire  lstart = cv_o.ce_pix && cv_o.hc == 10'd0;
 logic m_int, s_int;
 always_ff @(posedge clk) begin
@@ -638,7 +636,7 @@ always_comb begin
     r_c.vtot   = 9'd262;
     r_c.vs     = 9'd16;
     r_c.ve     = 9'd240;
-    r_c.vs0    = 9'd256;                       // sheet 5/9: 11J Y3 = counter 250-255 = lines 256-261
+    r_c.vs0    = 9'd256;                       // vsync lines 256-261
     r_c.vs1    = 9'd262;
     r_c.vmir   = 9'd255;
     r_c.pixdiv = 4'd8;

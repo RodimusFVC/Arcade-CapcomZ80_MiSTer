@@ -291,10 +291,7 @@ assign ay8910_1_i.ym     = 1'b0;
 wire signed [19:0] snd_sum = $signed({{2{ay8910_0_o.mix[17]}}, ay8910_0_o.mix}) +
                              $signed({{2{ay8910_1_o.mix[17]}}, ay8910_1_o.mix}) - 20'sd24576;
 
-// 1942 (sheet 84100-01A 4/8): every AY channel drives its own 10K load (R11-R16), then 10u + 220K into the 2K volume
-// pot: the six channel voltages sum with equal weight, DC blocked. Channel voltage = the AY output MOSFET into a 10K
-// load (ay8910sv/verify/gen_tables.py params 0 8 10000 10000 10000), 32768 = 5 V; the AY's 16 envelope steps use the
-// same 16 values (env steps 16-31 are YM-only, 0).
+// 1942: each AY channel's voltage into its 10K load (32768 = 5 V; envelope steps use the 16 volume values), summed
 function automatic logic [13:0] ay10k(input logic [4:0] idx, input logic env);
     if (env && idx[4]) ay10k = 14'd0;
     else case (idx[3:0])
@@ -317,8 +314,7 @@ logic [16:0] sum10k;                         // 0..87696
 always_ff @(posedge clk)
     sum10k <= {3'd0, v10k[0]} + {3'd0, v10k[1]} + {3'd0, v10k[2]} + {3'd0, v10k[3]} + {3'd0, v10k[4]} + {3'd0, v10k[5]};
 
-// coupling caps (CC7-CC12 into 220K, CC6 into R1 100K): one-pole high-pass per AY sample (187.5 kHz), 2^18 samples =
-// 1.4 s time constant (~0.11 Hz)
+// coupling-cap high-pass, ~0.11 Hz
 localparam int DCK = 18;
 logic [DCK+16:0] dc_acc;
 wire        [16:0] dc_lvl = dc_acc[DCK+16:DCK];
